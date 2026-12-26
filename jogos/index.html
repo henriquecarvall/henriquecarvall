@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fliperama Matrix | Henrique Carvalho</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:#020604;color:#eafff1;font:16px/1.4 'Cascadia Code','SF Mono',Menlo,Consolas,monospace;display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px}
+#fundo{position:fixed;inset:0;z-index:-1;opacity:.35}
+nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+button,nav a{font:inherit;color:#8dffb5;background:#03140a;border:1px solid #00ff6680;border-radius:8px;padding:10px 14px;cursor:pointer;text-decoration:none}
+button:hover,nav a:hover{border-color:#00ff66}
+button[aria-pressed=true]{background:#00ff66;color:#020604;font-weight:700}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#placar{display:flex;justify-content:space-between;width:min(720px,100%)}
+#caixa{position:relative;width:min(720px,100%,calc((100dvh - 210px)*1.5))}
+canvas#jogo{display:block;width:100%;border:2px solid #00ff6673;border-radius:12px;background:#020604;touch-action:none}
+#aviso{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:16px;background:#020604d9;border-radius:12px}
+#aviso[hidden]{display:none}
+#aviso h1{margin:0;font-size:clamp(24px,6vw,42px);text-shadow:0 0 18px #00ff66}
+#aviso p{margin:0;color:#b5f7cc}
+#aviso button{background:#00ff66;color:#020604;font-weight:700;padding:12px 28px}
+#tecla{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;font-size:16px}
+</style>
+</head>
+<body>
+<canvas id="fundo" aria-hidden="true"></canvas>
+<nav aria-label="Jogos">
+<button data-j="cobrinha">Cobrinha</button><button data-j="balas">Balas</button><button data-j="decifre">Decifre</button><button data-j="quebra">Quebra-Código</button>
+<a href="https://github.com/henriquecarvall">← Perfil</a>
+</nav>
+<div id="placar"><span id="pontos">Pontos: 0</span><span id="extra"></span><span id="recorde"></span></div>
+<div id="caixa">
+<canvas id="jogo" width="720" height="480" aria-label="Área do jogo"></canvas>
+<input id="tecla" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Digite as palavras" tabindex="-1">
+<div id="aviso"><h1></h1><p></p><button id="ir">Jogar</button></div>
+</div>
+<script>
+const $ = s => document.querySelector(s), cv = $('#jogo'), c = cv.getContext('2d'), W = 720, H = 480, V = '#00ff66';
+const GL = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉ0123456789', sorte = a => a[Math.floor(Math.random() * a.length)];
+const lim = (v, a, b) => Math.max(a, Math.min(b, v));
+const tecla = {}, dedo = { x: W / 2, y: H / 2, on: false };
+let nome, jogo, pontos = 0, rodando = false, antes = 0;
+const guarda = { ler: k => { try { return +localStorage.getItem('matrix-' + k) || 0; } catch { return 0; } }, por: (k, v) => { try { localStorage.setItem('matrix-' + k, v); } catch {} } };
+const texto = (t, x, y, tam, cor, al = 'center') => { c.font = `700 ${tam}px Consolas,Menlo,monospace`; c.textAlign = al; c.textBaseline = 'middle'; c.fillStyle = cor; c.fillText(t, x, y); };
+const marca = n => { pontos += n; $('#pontos').textContent = 'Pontos: ' + pontos; };
+const extra = t => { $('#extra').textContent = t; };
+
+const JOGOS = {
+  cobrinha: { titulo: 'COBRINHA', dica: 'Setas ou WASD. No celular, deslize o dedo.', novo() {
+    const T = 24, C = W / T, L = H / T; let corpo = [[8, 10], [7, 10], [6, 10]], dir = [1, 0], fila = [], t = 0, com;
+    const semear = () => { do com = [Math.floor(Math.random() * C), Math.floor(Math.random() * L), sorte(GL)]; while (corpo.some(p => p[0] === com[0] && p[1] === com[1])); };
+    semear();
+    return {
+      vira(x, y) { const u = fila.at(-1) || dir; if ((x !== -u[0] || y !== -u[1]) && (x !== u[0] || y !== u[1]) && fila.length < 3) fila.push([x, y]); },
+      passo(dt) {
+        t += dt; const v = Math.max(0.055, 0.13 - corpo.length * 0.0018); if (t < v) return; t = 0;
+        dir = fila.shift() || dir; const n = [corpo[0][0] + dir[0], corpo[0][1] + dir[1]], come = n[0] === com[0] && n[1] === com[1];
+        if (!come) corpo.pop();
+        if (n[0] < 0 || n[1] < 0 || n[0] >= C || n[1] >= L || corpo.some(p => p[0] === n[0] && p[1] === n[1])) return fim();
+        corpo.unshift(n); if (come) { marca(10); if (corpo.length >= C * L) return fim(); semear(); }
+      },
+      pinta() { texto(com[2], com[0] * T + 12, com[1] * T + 12, 22, '#ff5a6e'); corpo.forEach((p, i) => { c.globalAlpha = Math.max(0.35, 1 - i * 0.03); c.fillStyle = i ? V : '#fff'; c.beginPath(); c.roundRect(p[0] * T + 2, p[1] * T + 2, T - 4, T - 4, 6); c.fill(); }); c.globalAlpha = 1; },
+    };
+  } },
+  balas: { titulo: 'DESVIE DAS BALAS', dica: 'Mova com setas, WASD ou o dedo. Segure espaço (ou um segundo dedo) para parar o tempo.', novo() {
+    let x = W / 2, y = H / 2, tempo = 0, prox = 0, foco = 100, acum = 0, balas = [];
+    return {
+      passo(dt) {
+        const lento = (tecla[' '] || dedo.dois) && foco > 0; foco = lim(foco + (lento ? -34 : 11) * dt, 0, 100); if (lento && foco <= 0) tecla[' '] = dedo.dois = false;
+        const vx = (tecla.d ? 1 : 0) - (tecla.a ? 1 : 0), vy = (tecla.s ? 1 : 0) - (tecla.w ? 1 : 0), m = Math.hypot(vx, vy) || 1;
+        x += vx / m * 250 * dt; y += vy / m * 250 * dt;
+        if (dedo.on) { x += (dedo.x - x) * Math.min(1, 9 * dt); y += (dedo.y - y) * Math.min(1, 9 * dt); }
+        x = lim(x, 12, W - 12); y = lim(y, 12, H - 12);
+        const q = dt * (lento ? 0.22 : 1); tempo += q; prox -= q; acum += dt; if (acum > 0.5) { acum -= 0.5; marca(5); }
+        if (prox <= 0) { prox = Math.max(0.13, 0.62 - tempo * 0.011); const l = Math.floor(Math.random() * 4), r = Math.random(), bx = l === 0 ? -10 : l === 1 ? W + 10 : r * W, by = l === 2 ? -10 : l === 3 ? H + 10 : r * H, a = Math.atan2(y - by, x - bx) + (Math.random() - 0.5) * 0.5, v = 170 + Math.min(170, tempo * 3.5); balas.push({ x: bx, y: by, a, vx: Math.cos(a) * v, vy: Math.sin(a) * v }); }
+        balas = balas.filter(b => { b.x += b.vx * q; b.y += b.vy * q; return b.x > -40 && b.x < W + 40 && b.y > -40 && b.y < H + 40; });
+        extra('Foco: ' + Math.round(foco) + '%'); if (balas.some(b => Math.hypot(b.x - x, b.y - y) < 13)) fim();
+      },
+      pinta() {
+        for (const b of balas) { c.save(); c.translate(b.x, b.y); c.rotate(b.a); c.strokeStyle = '#00ff6670'; c.lineWidth = 2; for (const r of [16, 30, 44]) { c.beginPath(); c.ellipse(-r, 0, 3, 9 - r / 8, 0, 0, 7); c.stroke(); } c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, 0, 8, 3.5, 0, 0, 7); c.fill(); c.restore(); }
+        c.shadowColor = V; c.shadowBlur = 18; c.fillStyle = V; c.beginPath(); c.arc(x, y, 10, 0, 7); c.fill(); c.shadowBlur = 0; c.fillStyle = '#020604'; c.fillRect(x - 7, y - 3, 6, 4); c.fillRect(x + 1, y - 3, 6, 4);
+        c.fillStyle = '#07160d'; c.fillRect(20, H - 16, W - 40, 6); c.fillStyle = '#19e3ff'; c.fillRect(20, H - 16, (W - 40) * foco / 100, 6);
+      },
+    };
+  } },
+  decifre: { titulo: 'DECIFRE', dica: 'Digite as palavras antes que cheguem ao chão. Você tem 3 vidas.', novo() {
+    const P = 'java react deploy commit matrix spring docker angular prisma branch merge cache token query server cliente banco codigo teste agente neo trinity morpheus oraculo sistema pilula coelho script funcao classe objeto linux terminal senha rota vercel redis luau roblox pixel'.split(' ');
+    let ps = [], prox = 0, vidas = 3, tempo = 0, alvo = null;
+    return {
+      letra(k) { if (!alvo) alvo = ps.filter(p => p.t[0] === k).sort((a, b) => b.y - a.y)[0] || null; if (!alvo || alvo.t[alvo.n] !== k) return; if (++alvo.n === alvo.t.length) { marca(alvo.t.length * 5); ps.splice(ps.indexOf(alvo), 1); alvo = null; } },
+      passo(dt) {
+        tempo += dt; prox -= dt;
+        if (prox <= 0) { prox = Math.max(0.85, 2.3 - tempo * 0.018); const livre = P.filter(t => !ps.some(p => p.t[0] === t[0])); if (livre.length) ps.push({ t: sorte(livre), n: 0, x: 80 + Math.random() * (W - 160), y: -10 }); }
+        for (const p of [...ps]) { p.y += (34 + Math.min(60, tempo * 0.7)) * dt; if (p.y > H - 12) { ps.splice(ps.indexOf(p), 1); if (p === alvo) alvo = null; if (!--vidas) return fim(); } }
+        extra('Vidas: ' + vidas);
+      },
+      pinta() { c.strokeStyle = '#ff5a6e'; c.beginPath(); c.moveTo(0, H - 6); c.lineTo(W, H - 6); c.stroke(); for (const p of ps) { c.font = '700 26px Consolas,Menlo,monospace'; const l = c.measureText('M').width, x = p.x - p.t.length * l / 2; [...p.t].forEach((k, i) => texto(k, x + i * l, p.y, 26, i < p.n ? '#ff5a6e' : p === alvo ? '#fff' : V, 'left')); } },
+    };
+  } },
+  quebra: { titulo: 'QUEBRA-CÓDIGO', dica: 'Mova com o mouse, o dedo ou as setas. Derrube a parede. Você tem 3 vidas.', novo() {
+    let x = W / 2, vidas = 3, nivel = 1, bs, b; const larg = 110;
+    const parede = () => { bs = []; for (let l = 0; l < 5; l++) for (let k = 0; k < 12; k++) bs.push({ x: 12 + k * 58, y: 34 + l * 28, g: sorte(GL), l }); };
+    const saque = () => { const v = 270 + nivel * 35, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.9; b = { x, y: H - 50, vx: Math.cos(a) * v, vy: Math.sin(a) * v }; };
+    parede(); saque();
+    return {
+      passo(dt) {
+        if (dedo.on || dedo.mouse) x = dedo.x; x += ((tecla.d ? 1 : 0) - (tecla.a ? 1 : 0)) * 520 * dt; if (tecla.a || tecla.d) dedo.mouse = false; x = lim(x, larg / 2, W - larg / 2);
+        for (let i = 0; i < 3; i++) {
+          const q = dt / 3; b.x += b.vx * q; b.y += b.vy * q;
+          if (b.x < 8) b.vx = Math.abs(b.vx); if (b.x > W - 8) b.vx = -Math.abs(b.vx); if (b.y < 8) b.vy = Math.abs(b.vy);
+          if (b.vy > 0 && b.y > H - 34 && b.y < H - 18 && Math.abs(b.x - x) < larg / 2 + 8) { const v = Math.hypot(b.vx, b.vy), a = (b.x - x) / (larg / 2) * 1.05; b.vx = Math.sin(a) * v; b.vy = -Math.cos(a) * v; }
+          const k = bs.findIndex(r => b.x > r.x - 8 && b.x < r.x + 60 && b.y > r.y - 8 && b.y < r.y + 30);
+          if (k >= 0) { const r = bs[k], dx = Math.min(b.x - r.x + 8, r.x + 60 - b.x), dy = Math.min(b.y - r.y + 8, r.y + 30 - b.y); if (dx < dy) b.vx = b.x < r.x + 26 ? -Math.abs(b.vx) : Math.abs(b.vx); else b.vy = b.y < r.y + 11 ? -Math.abs(b.vy) : Math.abs(b.vy); bs.splice(k, 1); marca(10); }
+        }
+        if (!bs.length) { nivel++; parede(); saque(); } if (b.y > H + 12) { if (!--vidas) return fim(); saque(); }
+        extra(`Vidas: ${vidas} · Nível ${nivel}`);
+      },
+      pinta() { for (const r of bs) { c.globalAlpha = 1 - r.l * 0.13; c.fillStyle = '#03280f'; c.strokeStyle = V; c.beginPath(); c.roundRect(r.x, r.y, 52, 22, 4); c.fill(); c.stroke(); texto(r.g, r.x + 26, r.y + 12, 16, V); } c.globalAlpha = 1; c.fillStyle = V; c.beginPath(); c.roundRect(x - larg / 2, H - 28, larg, 11, 5); c.fill(); c.shadowColor = '#fff'; c.shadowBlur = 14; c.fillStyle = '#fff'; c.beginPath(); c.arc(b.x, b.y, 8, 0, 7); c.fill(); c.shadowBlur = 0; },
+    };
+  } },
+};
+function mostra(t, d, b) { $('#aviso h1').textContent = t; $('#aviso p').textContent = d; $('#ir').textContent = b; $('#aviso').hidden = false; }
+function abre(n) {
+  nome = JOGOS[n] ? n : 'cobrinha'; rodando = false; jogo = JOGOS[nome].novo(); pontos = 0; marca(0); extra('');
+  $('#recorde').textContent = 'Recorde: ' + guarda.ler(nome);
+  document.querySelectorAll('[data-j]').forEach(b => b.setAttribute('aria-pressed', b.dataset.j === nome)); mostra(JOGOS[nome].titulo, JOGOS[nome].dica, 'Jogar');
+}
+function comeca() { for (const k in tecla) tecla[k] = false; Object.assign(dedo, { on: false, dois: false, mouse: false }); jogo = JOGOS[nome].novo(); pontos = 0; marca(0); rodando = true; $('#aviso').hidden = true; $('#ir').blur(); if (nome === 'decifre') $('#tecla').focus({ preventScroll: true }); }
+function fim() { rodando = false; const r = guarda.ler(nome), novo = pontos > r; if (novo) guarda.por(nome, pontos); $('#recorde').textContent = 'Recorde: ' + Math.max(r, pontos); mostra(novo ? 'NOVO RECORDE' : 'O SISTEMA VENCEU', `Você fez ${pontos} pontos.`, 'Jogar de novo'); $('#ir').focus({ preventScroll: true }); }
+const DIR = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd' }, VET = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] };
+addEventListener('keydown', e => {
+  if (!rodando || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (nome === 'decifre') { if (e.key.length === 1 && e.target !== $('#tecla')) jogo.letra(e.key.toLowerCase()); return; }
+  const k = DIR[e.key] || e.key.toLowerCase(); if (VET[k] || k === ' ') { e.preventDefault(); if (!e.repeat || k !== ' ') tecla[k] = true; if (jogo.vira && VET[k]) jogo.vira(...VET[k]); }
+});
+addEventListener('keyup', e => { tecla[DIR[e.key] || e.key.toLowerCase()] = false; });
+addEventListener('blur', () => { for (const k in tecla) tecla[k] = false; });
+$('#tecla').addEventListener('input', e => { if (rodando && jogo.letra) for (const k of e.target.value.toLowerCase()) jogo.letra(k); e.target.value = ''; });
+const pos = e => { const r = cv.getBoundingClientRect(); dedo.x = (e.clientX - r.left) / r.width * W; dedo.y = (e.clientY - r.top) / r.height * H; };
+let toque, dedos = new Set();
+cv.addEventListener('pointerdown', e => { dedos.add(e.pointerId); if (dedos.size > 1) { dedo.dois = true; return; } pos(e); dedo.on = true; toque = [e.clientX, e.clientY]; if (nome === 'decifre') { e.preventDefault(); $('#tecla').focus({ preventScroll: true }); } });
+cv.addEventListener('pointermove', e => {
+  if (!e.isPrimary) return; if (e.pointerType === 'mouse') dedo.mouse = true; pos(e); if (!toque || !jogo.vira) return;
+  const dx = e.clientX - toque[0], dy = e.clientY - toque[1]; if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
+  jogo.vira(...(Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)])); toque = [e.clientX, e.clientY];
+});
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { dedos.delete(e.pointerId); if (dedos.size < 2) dedo.dois = false; if (!dedos.size) { dedo.on = false; toque = null; } });
+$('#ir').onclick = comeca;
+document.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { if (location.hash === '#' + b.dataset.j) abre(b.dataset.j); else location.hash = b.dataset.j; });
+addEventListener('hashchange', () => abre(location.hash.slice(1)));
+const fd = $('#fundo'), z = fd.getContext('2d'); let cols = [];
+const mede = () => { fd.width = innerWidth; fd.height = innerHeight; cols = Array.from({ length: Math.ceil(innerWidth / 18) }, () => Math.random() * -60); }; addEventListener('resize', mede); mede();
+const parado = matchMedia('(prefers-reduced-motion:reduce)').matches; let tf = 0;
+function chuva(dt) { tf += dt; if (parado || tf < 0.06) return; tf = 0; z.fillStyle = '#02060422'; z.fillRect(0, 0, fd.width, fd.height); z.font = '16px monospace'; z.fillStyle = V; cols.forEach((y, i) => { z.fillText(sorte(GL), i * 18, y * 18); cols[i] = y * 18 > fd.height && Math.random() > 0.96 ? 0 : y + 1; }); }
+function quadro(t) { const dt = Math.min(0.05, (t - antes) / 1000); antes = t; chuva(dt); if (rodando) jogo.passo(dt); c.clearRect(0, 0, W, H); jogo.pinta(); requestAnimationFrame(quadro); }
+abre(location.hash.slice(1)); requestAnimationFrame(quadro);
+</script>
+</body>
+</html>
